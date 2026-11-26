@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>SmartBall Throw Tracker</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;
+      background: #1a1a2e; color: #e0e0e0;
+      padding: 20px; max-width: 900px; margin: 0 auto;
+    }
+    h1 { color: #00d4ff; font-size: 24px; margin-bottom: 16px; }
+    h2 { color: #7f8c9b; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px; }
+
+    /* Buttons */
+    button {
+      background: #0f3460; color: #00d4ff;
+      border: 1px solid #00d4ff; padding: 10px 20px;
+      font-size: 15px; cursor: pointer; border-radius: 6px;
+      font-family: inherit;
+    }
+    button:hover { background: #1654a0; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .toggle-btn {
+      background: transparent; border: 1px solid #30475e;
+      color: #7f8c9b; font-size: 13px; padding: 8px 16px;
+    }
+    .toggle-btn:hover { border-color: #00d4ff; color: #00d4ff; }
+
+    /* Status */
+    #status {
+      margin: 12px 0 20px; padding: 10px 14px;
+      border-radius: 4px; font-size: 14px;
+    }
+    .connected { background: #0a3d2a; color: #00ff88; }
+    .disconnected { background: #3d0a0a; color: #ff4444; }
+
+    /* Top row: counter + last throw */
+    .top-row {
+      display: grid; grid-template-columns: 180px 1fr;
+      gap: 16px; margin-bottom: 20px;
+    }
+    .card {
+      background: #0d1b2a; border: 1px solid #30475e;
+      border-radius: 8px; padding: 16px;
+    }
+    .counter-card { text-align: center; }
+    .counter-value {
+      font-size: 64px; font-weight: 700;
+      color: #00d4ff; line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+    .counter-label {
+      color: #7f8c9b; font-size: 12px;
+      text-transform: uppercase; margin-top: 6px;
+    }
+    .last-throw dl {
+      display: grid; grid-template-columns: 130px 1fr;
+      gap: 4px 12px;
+    }
+    .last-throw dt { color: #7f8c9b; font-size: 13px; }
+    .last-throw dd {
+      color: #e0e0e0; font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+    .last-throw .highlight { color: #00d4ff; font-weight: 600; }
+
+    /* History table */
+    .section { margin-bottom: 20px; }
+    table {
+      width: 100%; border-collapse: collapse;
+      background: #0d1b2a; border: 1px solid #30475e;
+      border-radius: 8px; overflow: hidden;
+    }
+    th, td {
+      padding: 8px 12px; text-align: left;
+      border-bottom: 1px solid #1a3a4a; font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+    th {
+      color: #7f8c9b; font-size: 12px;
+      text-transform: uppercase; font-weight: 600;
+    }
+    tr:hover { background: #0d2b3a; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .empty-row td {
+      text-align: center; color: #3a4a5a;
+      padding: 40px; font-size: 14px;
+    }
+
+    /* Graph section */
+    #graphSection { display: none; margin-top: 16px; }
+    #graphSection.open { display: block; }
+    canvas {
+      background: #0d1b2a; border: 1px solid #30475e;
+      border-radius: 6px; width: 100%;
+    }
+
+    /* Header bar */
+    .header-bar {
+      display: flex; justify-content: space-between;
+      align-items: center; margin-bottom: 16px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header-bar">
+    <h1>SmartBall Throw Tracker</h1>
+    <button id="connectBtn" onclick="connect()">Connect to SmartBall</button>
+  </div>
+  <div id="status" class="disconnected">Disconnected</div>
+
+  <div class="top-row">
+    <div class="card counter-card">
+      <h2>Throws</h2>
+      <div class="counter-value" id="throwCount">0</div>
+      <div class="counter-label">total this session</div>
+    </div>
+    <div class="card last-throw">
+      <h2>Last Throw</h2>
+      <dl>
+        <dt>Duration</dt>
+        <dd id="ltDuration">—</dd>
+        <dt>Peak Launch</dt>
+        <dd id="ltLaunch">—</dd>
+        <dt>Peak Impact</dt>
+        <dd id="ltImpact">—</dd>
+        <dt>Avg Spin</dt>
+        <dd id="ltSpin">—</dd>
+        <dt>Height</dt>
+        <dd id="ltHeight">—</dd>
+      </dl>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Throw History</h2>
+    <table id="historyTable">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th class="num">Duration</th>
+          <th class="num">Launch</th>
+          <th class="num">Impact</th>
+          <th class="num">Avg Spin</th>
+          <th class="num">Height</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="empty-row"><td colspan="6">No throws recorded yet</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="section">
+    <button class="toggle-btn" id="graphToggle" onclick="toggleGraph()">Show Raw Graph</button>
+    <div id="graphSection">
+      <h2>Accelerometer</h2>
+      <canvas id="chart" height="200"></canvas>
+      <h2 style="margin-top:20px">Gyroscope (Rotation)</h2>
+      <canvas id="gyroChart" height="200"></canvas>
+    </div>
+  </div>
+
+<script>
+const SERVICE_UUID  = '4fafc201-1fb5-459e-8fcc-c5c9c331914b';
+const RAW_CHAR_UUID = 'beb5483e-36e1-4688-b7f5-ea07361b26a8';
+const EVENT_CHAR_UUID = 'e7a5c3d0-1fb5-459e-8fcc-c5c9c331914c';
+
+let rawChar = null;
+let eventChar = null;
+let deviceObj = null;
+
+// Throw state
+let throwCount = 0;
+let throws = [];        // newest first
+let lastThrow = null;
+const MAX_HISTORY = 50;
+
+// Chart state
+let chartData = { ax: [], ay: [], az: [], gx: [], gy: [], gz: [] };
+const MAX_POINTS = 100;
+let graphOpen = false;
+
+// --- Connection ---
+
+async function connect() {
+  const btn = document.getElementById('connectBtn');
+  const status = document.getElementById('status');
+
+  try {
+    btn.disabled = true;
+    btn.textContent = 'Connecting...';
+
+    deviceObj = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: 'SmartBall' }],
+      optionalServices: [SERVICE_UUID]
+    });
+
+    status.textContent = 'Connecting to GATT...';
+    const server = await deviceObj.gatt.connect();
+
+    const service = await server.getPrimaryService(SERVICE_UUID);
+
+    // Raw data characteristic
+    rawChar = await service.getCharacteristic(RAW_CHAR_UUID);
+    await rawChar.startNotifications();
+    rawChar.addEventListener('characteristicvaluechanged', handleRawData);
+
+    // Throw event characteristic
+    eventChar = await service.getCharacteristic(EVENT_CHAR_UUID);
+    await eventChar.startNotifications();
+    eventChar.addEventListener('characteristicvaluechanged', handleThrowEvent);
+
+    status.className = 'connected';
+    status.textContent = 'Connected to ' + deviceObj.name + ' — waiting for throws';
+
+    deviceObj.addEventListener('gattserverdisconnected', onDisconnect);
+
+    // Switch button to disconnect mode
+    btn.textContent = 'Disconnect';
+    btn.disabled = false;
+    btn.onclick = disconnect;
+
+  } catch (err) {
+    status.className = 'disconnected';
+    status.textContent = 'Error: ' + err.message;
+    btn.disabled = false;
+    btn.textContent = 'Connect to SmartBall';
+    console.error(err);
+  }
+}
+
+function disconnect() {
+  const btn = document.getElementById('connectBtn');
+  btn.disabled = true;
+  btn.textContent = 'Disconnecting...';
+  if (deviceObj && deviceObj.gatt.connected) {
+    deviceObj.gatt.disconnect();
+  }
+  // onDisconnect handler will reset the button
+}
+
+function onDisconnect() {
+  const btn = document.getElementById('connectBtn');
+  const status = document.getElementById('status');
+  status.className = 'disconnected';
+  status.textContent = 'Disconnected — ' + throwCount + ' throws recorded this session';
+  btn.textContent = 'Connect to SmartBall';
+  btn.disabled = false;
+  btn.onclick = connect;
+  rawChar = null;
+  eventChar = null;
+  deviceObj = null;
+}
+
+
+// --- Raw data handler (chart only) ---
+
+function handleRawData(event) {
+  if (!graphOpen) return;
+
+  const bytes = new Uint8Array(event.target.value.buffer);
+  if (bytes.length < 16) return;
+
+  const accelX = toInt16(bytes, 4) * 0.002;
+  const accelY = toInt16(bytes, 6) * 0.002;
+  const accelZ = toInt16(bytes, 8) * 0.002;
+
+  const gyroX = toInt16(bytes, 10) * 0.0625;
+  const gyroY = toInt16(bytes, 12) * 0.0625;
+  const gyroZ = toInt16(bytes, 14) * 0.0625;
+
+  chartData.ax.push(accelX);
+  chartData.ay.push(accelY);
+  chartData.az.push(accelZ);
+  chartData.gx.push(gyroX);
+  chartData.gy.push(gyroY);
+  chartData.gz.push(gyroZ);
+
+  if (chartData.ax.length > MAX_POINTS) {
+    chartData.ax.shift();
+    chartData.ay.shift();
+    chartData.az.shift();
+    chartData.gx.shift();
+    chartData.gy.shift();
+    chartData.gz.shift();
+  }
+
+  drawChart();
+}
+
+// --- Throw event handler ---
+
+function handleThrowEvent(event) {
+  const bytes = new Uint8Array(event.target.value.buffer);
+  if (bytes.length < 10) return;
+
+  const eventType = bytes[0];
+  if (eventType !== 0x01) return;  // only handle throw_complete
+
+  const durationMs = bytes[1] | (bytes[2] << 8);
+  const launchRaw = toInt16(bytes, 3);
+  const impactRaw = toInt16(bytes, 5);
+  const peakLaunch = launchRaw * 0.002;
+  const peakImpact = impactRaw * 0.002;
+
+  // Spin: bytes 7-8 — placeholder in Phase 1, valid from Phase 3
+  let avgSpin = bytes[7] | (bytes[8] << 8);
+  // Height + flags: 10-byte has flags at [9]; 11-byte has height at [9], flags at [10]
+  let heightDm = null;
+  let flags = 0;
+  if (bytes.length >= 11) {
+    heightDm = bytes[9];
+    flags = bytes[10];
+  } else {
+    flags = bytes[9];
+  }
+
+  throwCount++;
+  const entry = {
+    id: throwCount,
+    durationMs,
+    peakLaunch,
+    peakImpact,
+    avgSpin,     // null when absent
+    heightDm,    // null when absent
+    flags
+  };
+
+  // Insert at front (newest first)
+  throws.unshift(entry);
+  if (throws.length > MAX_HISTORY) throws.pop();
+
+  lastThrow = entry;
+  updateDashboard();
+}
+
+function updateDashboard() {
+  // Counter
+  document.getElementById('throwCount').textContent = throwCount;
+
+  // Last throw
+  document.getElementById('ltDuration').innerHTML = lastThrow
+    ? '<span class="highlight">' + (lastThrow.durationMs / 1000).toFixed(2) + 's</span>'
+    : '—';
+  document.getElementById('ltLaunch').textContent = lastThrow
+    ? lastThrow.peakLaunch.toFixed(1) + ' g'
+    : '—';
+  document.getElementById('ltSpin').textContent = lastThrow
+    ? lastThrow.avgSpin + '°/s'
+    : '—';
+  document.getElementById('ltImpact').textContent = lastThrow
+    ? lastThrow.peakImpact.toFixed(1) + ' g'
+    : '—';
+  document.getElementById('ltHeight').textContent = lastThrow
+    ? (lastThrow.heightDm !== null ? (lastThrow.heightDm / 10).toFixed(1) + ' m' : '—')
+    : '—';
+
+
+  // History table
+  const tbody = document.querySelector('#historyTable tbody');
+  if (throws.length === 0) {
+    tbody.innerHTML = '<tr class="empty-row"><td colspan="6">No throws recorded yet</td></tr>';
+    return;
+  }
+
+  let html = '';
+  for (const t of throws) {
+    html += '<tr>';
+    html += '<td>' + t.id + '</td>';
+    html += '<td class="num">' + (t.durationMs / 1000).toFixed(2) + 's</td>';
+    html += '<td class="num">' + t.peakLaunch.toFixed(1) + 'g</td>';
+    html += '<td class="num">' + t.peakImpact.toFixed(1) + 'g</td>';
+    html += '<td class="num">' + (t.avgSpin || 0) + '°/s</td>';
+    html += '<td class="num">' + (t.heightDm !== null ? (t.heightDm / 10).toFixed(1) + 'm' : '—') + '</td>';
+    html += '</tr>';
+  }
+  tbody.innerHTML = html;
+}
+
+// --- Raw graph toggle ---
+
+function toggleGraph() {
+  graphOpen = !graphOpen;
+  const section = document.getElementById('graphSection');
+  const btn = document.getElementById('graphToggle');
+
+  if (graphOpen) {
+    section.classList.add('open');
+    btn.textContent = 'Hide Raw Graph';
+  } else {
+    section.classList.remove('open');
+    btn.textContent = 'Show Raw Graph';
+    chartData = { ax: [], ay: [], az: [], gx: [], gy: [], gz: [] };  // reset on close
+  }
+}
+
+// --- Chart drawing ---
+
+function drawChart() {
+  if (!graphOpen) return;
+
+  drawAccelChart();
+  drawGyroChart();
+}
+
+function drawAccelChart() {
+  const canvas = document.getElementById('chart');
+  const ctx = canvas.getContext('2d');
+  canvas.width = canvas.offsetWidth;
+  canvas.height = 200;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  const allVals = chartData.ax.concat(chartData.ay).concat(chartData.az);
+  if (allVals.length === 0) return;
+
+  let minV = Math.min(...allVals);
+  let maxV = Math.max(...allVals);
+  const pad = Math.max((maxV - minV) * 0.15, 2);
+  const yMin = Math.min(minV - pad, -2);
+  const yMax = Math.max(maxV + pad, 2);
+
+  const margin = 10;
+  const plotH = canvas.height - 2 * margin;
+
+  function mapY(v) {
+    return margin + plotH * (1 - (v - yMin) / (yMax - yMin));
+  }
+
+  // Grid
+  ctx.strokeStyle = '#1a3a4a';
+  ctx.lineWidth = 1;
+  ctx.font = '10px monospace';
+  ctx.fillStyle = '#556';
+
+  const range = yMax - yMin;
+  let step = Math.pow(10, Math.floor(Math.log10(range / 4)));
+  for (let v = Math.ceil(yMin / step) * step; v <= yMax; v += step) {
+    const y = mapY(v);
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(canvas.width, y);
+    ctx.stroke();
+    ctx.fillText(v.toFixed(1) + 'g', 4, y - 2);
+  }
+
+  function drawLine(data, color) {
+    if (data.length < 2) return;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    const step = canvas.width / (MAX_POINTS - 1);
+    for (let i = 0; i < data.length; i++) {
+      const x = (MAX_POINTS - data.length + i) * step;
+      const y = mapY(data[i]);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  drawLine(chartData.ax, '#ff4444');
+  drawLine(chartData.ay, '#44ff44');
+  drawLine(chartData.az, '#4488ff');
+
+  // Legend
+  ctx.font = '12px monospace';
+  ctx.fillStyle = '#ff4444'; ctx.fillText('X', canvas.width - 80, 15);
+  ctx.fillStyle = '#44ff44'; ctx.fillText('Y', canvas.width - 55, 15);
+  ctx.fillStyle = '#4488ff'; ctx.fillText('Z', canvas.width - 30, 15);
+}
+
+function drawGyroChart() {
+  const canvas = document.getElementById('gyroChart');
+  const ctx = canvas.getContext('2d');
+  canvas.width = canvas.offsetWidth;
+  canvas.height = 200;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  const allVals = chartData.gx.concat(chartData.gy).concat(chartData.gz);
+  if (allVals.length === 0) return;
+
+  let minV = Math.min(...allVals);
+  let maxV = Math.max(...allVals);
+  const pad = Math.max((maxV - minV) * 0.15, 100);
+  const yMin = Math.min(minV - pad, -200);
+  const yMax = Math.max(maxV + pad, 200);
+
+  const margin = 10;
+  const plotH = canvas.height - 2 * margin;
+
+  function mapY(v) {
+    return margin + plotH * (1 - (v - yMin) / (yMax - yMin));
+  }
+
+  // Grid
+  ctx.strokeStyle = '#1a3a4a';
+  ctx.lineWidth = 1;
+  ctx.font = '10px monospace';
+  ctx.fillStyle = '#556';
+
+  const range = yMax - yMin;
+  let step = Math.pow(10, Math.floor(Math.log10(range / 4)));
+  for (let v = Math.ceil(yMin / step) * step; v <= yMax; v += step) {
+    const y = mapY(v);
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(canvas.width, y);
+    ctx.stroke();
+    ctx.fillText(v.toFixed(0) + '°/s', 4, y - 2);
+  }
+
+  function drawLine(data, color) {
+    if (data.length < 2) return;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    const step = canvas.width / (MAX_POINTS - 1);
+    for (let i = 0; i < data.length; i++) {
+      const x = (MAX_POINTS - data.length + i) * step;
+      const y = mapY(data[i]);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  drawLine(chartData.gx, '#ff8800');
+  drawLine(chartData.gy, '#88ff00');
+  drawLine(chartData.gz, '#0088ff');
+
+  // Legend
+  ctx.font = '12px monospace';
+  ctx.fillStyle = '#ff8800'; ctx.fillText('Gx', canvas.width - 90, 15);
+  ctx.fillStyle = '#88ff00'; ctx.fillText('Gy', canvas.width - 60, 15);
+  ctx.fillStyle = '#0088ff'; ctx.fillText('Gz', canvas.width - 30, 15);
+}
+
+// --- Helpers ---
+
+function toInt16(bytes, offset) {
+  let val = bytes[offset] | (bytes[offset + 1] << 8);
+  if (val & 0x8000) val -= 0x10000;
+  return val;
+}
+</script>
+</body>
+</html>
